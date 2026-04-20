@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
+import '../../config/api_config.dart';
 import '../../models/journal.dart';
 import '../../models/paper.dart';
 import '../../services/api_service.dart';
+import '../../services/auth_provider.dart';
 import '../reader/reader_screen.dart';
+import '../notifications/notifications_screen.dart';
 import '../../widgets/paper_card.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -118,6 +122,7 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: const Icon(Icons.search),
             onPressed: () => _showSearchBar(),
           ),
+          const _NotificationBell(),
         ],
       ),
       body: Column(
@@ -249,6 +254,105 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 }
+
+/// 通知铃铛 + 未读徽章 / Bell icon with unread badge.
+///
+/// 登录时每 60s 轮询一次未读数；回到页面时也刷新。
+class _NotificationBell extends StatefulWidget {
+  const _NotificationBell();
+
+  @override
+  State<_NotificationBell> createState() => _NotificationBellState();
+}
+
+class _NotificationBellState extends State<_NotificationBell>
+    with WidgetsBindingObserver {
+  final _auth = AuthProvider();
+  late final Dio _dio = Dio(BaseOptions(baseUrl: ApiConfig.baseUrl));
+  int _unread = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _auth.addListener(_onAuthChanged);
+    _fetchUnread();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _auth.removeListener(_onAuthChanged);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _fetchUnread();
+  }
+
+  void _onAuthChanged() => _fetchUnread();
+
+  Future<void> _fetchUnread() async {
+    if (!_auth.isLoggedIn) {
+      if (mounted) setState(() => _unread = 0);
+      return;
+    }
+    try {
+      final resp = await _dio.get(
+        '/notifications/unread_count',
+        options: Options(headers: {'Authorization': 'Bearer ${_auth.token}'}),
+      );
+      if (!mounted) return;
+      setState(() => _unread = (resp.data as Map)['unread'] as int? ?? 0);
+    } catch (_) {}
+  }
+
+  Future<void> _open() async {
+    await Navigator.push(context,
+        MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+    _fetchUnread();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        IconButton(
+          icon: const Icon(Icons.notifications_outlined),
+          onPressed: _open,
+          tooltip: '通知',
+        ),
+        if (_unread > 0)
+          Positioned(
+            right: 6, top: 6,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              decoration: BoxDecoration(
+                color: Colors.red,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                    color: Theme.of(context).appBarTheme.backgroundColor ??
+                        Theme.of(context).colorScheme.surface,
+                    width: 1),
+              ),
+              child: Text(
+                _unread > 99 ? '99+' : '$_unread',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 
 class _JournalChip extends StatelessWidget {
   final Journal journal;

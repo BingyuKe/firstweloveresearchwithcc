@@ -1,5 +1,6 @@
-from fastapi import APIRouter, HTTPException, Depends, status
+from fastapi import APIRouter, HTTPException, Depends, status, Request
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from fastapi.security.utils import get_authorization_scheme_param
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from pydantic import BaseModel
@@ -75,6 +76,29 @@ def _user_to_dict(user: User) -> dict:
         "education_level": user.education_level,
         "created_at": user.created_at.isoformat(),
     }
+
+
+async def maybe_current_user(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> User | None:
+    """不强制登录的依赖：没带 token 或 token 无效，就返回 None。"""
+    auth_header = request.headers.get("Authorization")
+    if not auth_header:
+        return None
+    scheme, token = get_authorization_scheme_param(auth_header)
+    if scheme.lower() != "bearer" or not token:
+        return None
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id = payload.get("sub")
+    except JWTError:
+        return None
+    if not user_id:
+        return None
+    result = await db.execute(select(User).where(User.id == int(user_id)))
+    user = result.scalar_one_or_none()
+    return user if (user and user.is_active) else None
 
 
 async def get_current_user(

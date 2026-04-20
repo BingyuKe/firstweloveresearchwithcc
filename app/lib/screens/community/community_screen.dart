@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../config/api_config.dart';
 import '../../services/auth_provider.dart';
 import '../auth/login_screen.dart';
+import 'post_detail_screen.dart';
 
 /// Embeddable community tab (no Scaffold/AppBar)
 class CommunityTab extends StatefulWidget {
@@ -149,8 +150,11 @@ class _CommunityTabState extends State<CommunityTab>
 
   void _openPost(Map<String, dynamic> post) {
     Navigator.push(context, MaterialPageRoute(
-      builder: (_) => _PostDetailScreen(post: post, dio: _dio, auth: _auth),
-    ));
+      builder: (_) => PostDetailScreen(
+        postId: post['id'] as int,
+        preloadedPost: post,
+      ),
+    )).then((_) => _fetchPosts());
   }
 }
 
@@ -324,8 +328,11 @@ class _CommunityScreenState extends State<CommunityScreen>
 
   void _openPost(Map<String, dynamic> post) {
     Navigator.push(context, MaterialPageRoute(
-      builder: (_) => _PostDetailScreen(post: post, dio: _dio, auth: _auth),
-    ));
+      builder: (_) => PostDetailScreen(
+        postId: post['id'] as int,
+        preloadedPost: post,
+      ),
+    )).then((_) => _fetchPosts());
   }
 }
 
@@ -536,109 +543,3 @@ class _NewPostSheetState extends State<_NewPostSheet> {
   }
 }
 
-// ── 帖子详情 ──────────────────────────────────────────────────────────────────
-
-class _PostDetailScreen extends StatefulWidget {
-  final Map<String, dynamic> post;
-  final Dio dio;
-  final AuthProvider auth;
-  const _PostDetailScreen({required this.post, required this.dio, required this.auth});
-
-  @override
-  State<_PostDetailScreen> createState() => _PostDetailScreenState();
-}
-
-class _PostDetailScreenState extends State<_PostDetailScreen> {
-  List<Map<String, dynamic>> _comments = [];
-  final _commentCtrl = TextEditingController();
-  bool _loadingComments = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _fetchComments();
-  }
-
-  Future<void> _fetchComments() async {
-    try {
-      final resp = await widget.dio.get('/community/posts/${widget.post['id']}');
-      final data = resp.data as Map<String, dynamic>;
-      setState(() {
-        _comments = List<Map<String, dynamic>>.from(data['comments'] as List? ?? []);
-        _loadingComments = false;
-      });
-    } catch (_) {
-      setState(() => _loadingComments = false);
-    }
-  }
-
-  Future<void> _addComment() async {
-    final text = _commentCtrl.text.trim();
-    if (text.isEmpty || !widget.auth.isLoggedIn) return;
-    try {
-      await widget.dio.post(
-        '/community/posts/${widget.post['id']}/comments',
-        data: {'content': text},
-        options: Options(headers: {'Authorization': 'Bearer ${widget.auth.token}'}),
-      );
-      _commentCtrl.clear();
-      _fetchComments();
-    } catch (_) {}
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('帖子详情')),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text(widget.post['title'] as String? ?? '',
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                Text(widget.post['content'] as String? ?? ''),
-                const Divider(height: 32),
-                const Text('评论', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                const SizedBox(height: 8),
-                if (_loadingComments)
-                  const Center(child: CircularProgressIndicator())
-                else
-                  ..._comments.map((c) => ListTile(
-                    leading: CircleAvatar(
-                      child: Text((c['user']?['username'] as String? ?? '?')[0].toUpperCase()),
-                    ),
-                    title: Text(c['content'] as String? ?? ''),
-                    subtitle: Text(c['user']?['username'] as String? ?? ''),
-                  )),
-              ],
-            ),
-          ),
-          if (widget.auth.isLoggedIn)
-            Padding(
-              padding: EdgeInsets.only(
-                left: 12, right: 12, bottom: MediaQuery.of(context).viewInsets.bottom + 12, top: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _commentCtrl,
-                      decoration: const InputDecoration(
-                        hintText: '写评论...', border: OutlineInputBorder()),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    icon: const Icon(Icons.send),
-                    onPressed: _addComment,
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}

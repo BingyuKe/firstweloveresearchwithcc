@@ -268,6 +268,8 @@ class _UserMatchCard extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  FollowButton(userId: user['id'] as int, compact: true),
+                  const SizedBox(width: 8),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.chat_outlined, size: 16),
                     label: const Text('私信'),
@@ -505,16 +507,161 @@ class _UserProfileSheet extends StatelessWidget {
           ],
 
           const SizedBox(height: 8),
-          FilledButton.icon(
-            icon: const Icon(Icons.chat),
-            label: const Text('发私信'),
-            onPressed: () {
-              Navigator.pop(context);
-              onMessage();
-            },
+          Row(
+            children: [
+              Expanded(
+                child: FollowButton(userId: user['id'] as int),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.chat),
+                  label: const Text('发私信'),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    onMessage();
+                  },
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
+  }
+}
+
+
+// ── 关注按钮 / Follow button ──────────────────────────────────────────────────
+//
+// 自管理状态：加载时拉 /follows/status/{userId}，点击后切换，同步 UI。
+// Self-contained: fetches follow state on init, toggles on tap.
+
+class FollowButton extends StatefulWidget {
+  final int userId;
+  final bool compact;
+  const FollowButton({super.key, required this.userId, this.compact = false});
+
+  @override
+  State<FollowButton> createState() => _FollowButtonState();
+}
+
+class _FollowButtonState extends State<FollowButton> {
+  final _auth = AuthProvider();
+  late final Dio _dio = Dio(BaseOptions(baseUrl: ApiConfig.baseUrl));
+  bool _loading = true;
+  bool _following = false;
+  bool _followsMe = false;
+  bool _pending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchStatus();
+  }
+
+  Future<void> _fetchStatus() async {
+    if (!_auth.isLoggedIn) { setState(() => _loading = false); return; }
+    try {
+      final resp = await _dio.get(
+        '/follows/status/${widget.userId}',
+        options: Options(headers: {'Authorization': 'Bearer ${_auth.token}'}),
+      );
+      if (!mounted) return;
+      final data = resp.data as Map;
+      setState(() {
+        _following = data['following'] as bool? ?? false;
+        _followsMe = data['follows_me'] as bool? ?? false;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _toggle() async {
+    if (!_auth.isLoggedIn || _pending) return;
+    setState(() => _pending = true);
+    try {
+      if (_following) {
+        await _dio.delete(
+          '/follows/${widget.userId}',
+          options: Options(headers: {'Authorization': 'Bearer ${_auth.token}'}),
+        );
+        if (mounted) setState(() => _following = false);
+      } else {
+        await _dio.post(
+          '/follows/${widget.userId}',
+          options: Options(headers: {'Authorization': 'Bearer ${_auth.token}'}),
+        );
+        if (mounted) setState(() => _following = true);
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _pending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return SizedBox(
+        height: widget.compact ? 32 : 40,
+        width: widget.compact ? 64 : 90,
+        child: const Center(
+          child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+        ),
+      );
+    }
+
+    String label;
+    IconData icon;
+    if (_following && _followsMe) {
+      label = '互相关注';
+      icon = Icons.swap_horiz;
+    } else if (_following) {
+      label = '已关注';
+      icon = Icons.check;
+    } else if (_followsMe) {
+      label = '回关';
+      icon = Icons.person_add_alt_1;
+    } else {
+      label = '关注';
+      icon = Icons.person_add_alt_1;
+    }
+
+    if (widget.compact) {
+      return _following
+          ? OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: Icon(icon, size: 14),
+              label: Text(label, style: const TextStyle(fontSize: 12)),
+              onPressed: _pending ? null : _toggle,
+            )
+          : FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: Icon(icon, size: 14),
+              label: Text(label, style: const TextStyle(fontSize: 12)),
+              onPressed: _pending ? null : _toggle,
+            );
+    }
+
+    return _following
+        ? OutlinedButton.icon(
+            icon: Icon(icon),
+            label: Text(label),
+            onPressed: _pending ? null : _toggle,
+          )
+        : FilledButton.tonalIcon(
+            icon: Icon(icon),
+            label: Text(label),
+            onPressed: _pending ? null : _toggle,
+          );
   }
 }

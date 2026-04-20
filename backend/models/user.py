@@ -1,4 +1,4 @@
-from sqlalchemy import String, Text, DateTime, JSON, Boolean, ForeignKey, Integer
+from sqlalchemy import String, Text, DateTime, JSON, Boolean, ForeignKey, Integer, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from database import Base
 from datetime import datetime
@@ -100,16 +100,33 @@ class CommunityPost(Base):
 
 
 class PostComment(Base):
-    """帖子评论"""
+    """帖子评论（支持二级回复：parent_id 指向同帖下的父评论）"""
     __tablename__ = "post_comments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     post_id: Mapped[int] = mapped_column(ForeignKey("community_posts.id"))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("post_comments.id"), nullable=True, index=True
+    )
     content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     post = relationship("CommunityPost", back_populates="comments")
+
+
+class PostLike(Base):
+    """帖子点赞（避免重复点赞 + 支持取消）"""
+    __tablename__ = "post_likes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("community_posts.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("post_id", "user_id", name="uq_post_likes_post_user"),
+    )
 
 
 class PrivateMessage(Base):
@@ -122,3 +139,32 @@ class PrivateMessage(Base):
     content: Mapped[str] = mapped_column(Text)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class Follow(Base):
+    """关注关系 follower_id → followed_id"""
+    __tablename__ = "follows"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    follower_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    followed_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("follower_id", "followed_id", name="uq_follows_pair"),
+    )
+
+
+class Notification(Base):
+    """通知：type ∈ like | comment | reply | follow | message"""
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)  # 接收方
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    type: Mapped[str] = mapped_column(String(32), index=True)
+    post_id: Mapped[int | None] = mapped_column(ForeignKey("community_posts.id"), nullable=True)
+    comment_id: Mapped[int | None] = mapped_column(ForeignKey("post_comments.id"), nullable=True)
+    preview: Mapped[str | None] = mapped_column(Text, nullable=True)  # 缩略文本
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
