@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from database import get_db
 from models.user import User, PrivateMessage
 from routers.auth import get_current_user
+from routers.notifications import create_notification
 
 router = APIRouter(prefix="/messages", tags=["messages"])
 
@@ -36,6 +37,16 @@ async def send_message(
         content=req.content,
     )
     db.add(msg)
+    await db.flush()
+
+    await create_notification(
+        db,
+        user_id=req.receiver_id,
+        actor_id=current_user.id,
+        type="message",
+        preview=req.content,
+    )
+
     await db.commit()
     await db.refresh(msg)
     return {"id": msg.id, "content": msg.content, "created_at": msg.created_at.isoformat()}

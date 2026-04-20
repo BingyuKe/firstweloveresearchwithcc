@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from database import init_db
 from config import settings
-from routers import journals, papers, translate, vocab, auth, ai_chat, uploads, community, matching, messaging
+from routers import journals, papers, translate, vocab, auth, ai_chat, uploads, community, matching, messaging, follows, notifications
 
 
 @asynccontextmanager
@@ -37,6 +37,8 @@ app.include_router(uploads.router)
 app.include_router(community.router)
 app.include_router(matching.router)
 app.include_router(messaging.router)
+app.include_router(follows.router)
+app.include_router(notifications.router)
 
 
 @app.get("/")
